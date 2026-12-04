@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Каталог</title>
+<style>
+:root{
+  --bg:#f2f4f3; --card:#ffffff; --ink:#15211c; --muted:#5d6b64; --line:#d9dfdb;
+  --accent:#0b6e4f; --accent-ink:#ffffff; --zero:#e8ecea; --zero-ink:#8a9690; --warn:#a4301f;
+}
+@media (prefers-color-scheme:dark){
+  :root{--bg:#101513; --card:#18201d; --ink:#e8efeb; --muted:#9aa8a1; --line:#2a3631;
+        --accent:#3fb88c; --accent-ink:#06130e; --zero:#222c28; --zero-ink:#6f7d76; --warn:#ff8a78;}
+}
+*{box-sizing:border-box}
+html{color-scheme:light dark}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  padding-bottom:84px}
+header{padding:14px 14px 4px}
+header h1{margin:0;font-size:20px}
+header p{margin:2px 0 0;color:var(--muted);font-size:14px}
+.filters{position:sticky;top:0;z-index:5;background:var(--bg);padding:10px 14px;border-bottom:1px solid var(--line)}
+.filters input[type=search],.filters select{width:100%;font:inherit;padding:10px 12px;border:1px solid var(--line);
+  border-radius:8px;background:var(--card);color:var(--ink)}
+.row{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;align-items:center}
+.row select{flex:1 1 30%;min-width:0}
+.wh{display:flex;gap:6px;flex-wrap:wrap}
+.pill{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;padding:7px 14px;font:inherit;cursor:pointer}
+.pill[aria-pressed=true]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+label.chk{display:flex;align-items:center;gap:6px;font-size:14px;color:var(--muted)}
+main{padding:12px 14px;display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}
+.count{padding:8px 14px 0;color:var(--muted);font-size:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden;display:flex;flex-direction:column}
+.photo{aspect-ratio:4/3;background:var(--zero);display:flex;align-items:center;justify-content:center;color:var(--zero-ink);font-size:14px}
+.photo img{width:100%;height:100%;object-fit:contain;background:#fff}
+.body{padding:12px;display:flex;flex-direction:column;gap:6px}
+.brand{font-size:13px;color:var(--muted)}
+.name{font-weight:600}
+.sku{font-size:13px;color:var(--muted)}
+.price{font-size:20px;font-weight:700}
+.whname{font-size:13px;color:var(--muted);margin-top:4px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:6px;padding:6px 10px;font:inherit;font-size:14px;cursor:pointer;min-height:36px}
+.chip.zero{background:var(--zero);color:var(--zero-ink);cursor:default;text-decoration:line-through}
+.chip.in{border-color:var(--accent);background:var(--accent);color:var(--accent-ink)}
+.empty,.err{padding:40px 14px;text-align:center;color:var(--muted)}
+.err{color:var(--warn);font-weight:600}
+#bar{position:fixed;left:0;right:0;bottom:0;padding:10px 14px;background:var(--card);border-top:1px solid var(--line);display:none}
+#bar button{width:100%;font:inherit;font-weight:600;padding:14px;border:0;border-radius:10px;background:var(--accent);color:var(--accent-ink);cursor:pointer}
+#sheet{position:fixed;inset:0;background:rgba(0,0,0,.5);display:none;z-index:20}
+#sheet .in{position:absolute;left:0;right:0;bottom:0;max-height:90%;overflow:auto;background:var(--card);border-radius:14px 14px 0 0;padding:16px}
+#sheet h2{margin:0 0 10px;font-size:18px}
+.line{display:flex;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.line .t{flex:1;font-size:14px}
+.line .t small{display:block;color:var(--muted)}
+.qty{display:flex;align-items:center;gap:6px}
+.qty button{width:34px;height:34px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:inherit;font-size:18px;cursor:pointer}
+.total{font-weight:700;font-size:18px;padding:12px 0}
+textarea{width:100%;font:inherit;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);min-height:60px}
+.actions{display:grid;gap:8px;margin-top:10px}
+.btn{font:inherit;font-weight:600;padding:13px;border-radius:10px;border:1px solid var(--accent);background:var(--card);color:var(--accent);cursor:pointer;text-align:center;text-decoration:none}
+.btn.primary{background:var(--accent);color:var(--accent-ink)}
+.msg{margin-top:8px;font-size:14px;color:var(--accent)}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+</style>
+</head>
+<body>
+<header><h1 id="title">Каталог</h1><p id="sub"></p></header>
+<div id="app"><div class="empty">Завантаження…</div></div>
+<div id="bar"><button id="openCart"></button></div>
+<div id="sheet"><div class="in" id="sheetIn"></div></div>
+
+<script src="config.js"></script>
+<script>
+"use strict";
+const URL_ = (window.CONFIG||{}).SUPABASE_URL, KEY = (window.CONFIG||{}).SUPABASE_ANON_KEY;
+const token = new URLSearchParams(location.search).get("c");
+const app = document.getElementById("app");
+const fmt = n => Number(n).toLocaleString("uk-UA",{maximumFractionDigits:2});
+const esc = s => String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+async function rpc(fn,args){
+  const h={apikey:KEY,"Content-Type":"application/json"};
+  if(String(KEY).startsWith("eyJ")) h.Authorization="Bearer "+KEY;
+  const r=await fetch(URL_+"/rest/v1/rpc/"+fn,{method:"POST",headers:h,body:JSON.stringify(args)});
+  const t=await r.text();
+  if(!r.ok) throw new Error(t.includes("access_denied")?"access_denied":"error");
+  return t?JSON.parse(t):null;
+}
+
+let data=null;
+const f={q:"",wh:"",brand:"",cat:"",size:"",inStock:true};
+const cart=new Map(); // key -> {p,wh,size,qty,max}
+
+function uniq(arr){return [...new Set(arr.filter(Boolean))].sort((a,b)=>String(a).localeCompare(String(b),"uk",{numeric:true}));}
+
+function showError(msg){app.innerHTML='<div class="err">'+esc(msg)+'</div>';}
+
+async function init(){
+  if(!URL_||!KEY||URL_.includes("ВАШ")){showError("Сайт ще не налаштований (config.js).");return;}
+  if(!token){showError("Потрібне особисте посилання від менеджера.");return;}
+  try{ data=await rpc("get_catalog",{p_token:token}); }
+  catch(e){ showError(e.message==="access_denied"?"Доступ заборонено. Перевірте посилання або зверніться до менеджера.":"Не вдалося завантажити каталог. Спробуйте пізніше."); return; }
+  document.getElementById("title").textContent="Каталог";
+  document.getElementById("sub").textContent=data.client;
+  document.title="Каталог — "+data.client;
+  buildUI(); render();
+}
+
+function buildUI(){
+  const P=data.products;
+  const whs=uniq(P.flatMap(p=>p.stock.map(s=>s.warehouse)));
+  const opts=(list,label)=>'<option value="">'+label+'</option>'+list.map(v=>'<option>'+esc(v)+'</option>').join("");
+  app.innerHTML=
+   '<div class="filters">'+
+   '<input type="search" id="q" placeholder="Пошук: артикул або назва" aria-label="Пошук">'+
+   '<div class="row"><div class="wh" id="whs"><button class="pill" data-wh="" aria-pressed="true">Усі склади</button>'+
+     whs.map(w=>'<button class="pill" data-wh="'+esc(w)+'" aria-pressed="false">'+esc(w)+'</button>').join("")+'</div></div>'+
+   '<div class="row"><select id="brand" aria-label="Бренд">'+opts(uniq(P.map(p=>p.brand)),"Усі бренди")+'</select>'+
+     '<select id="cat" aria-label="Категорія">'+opts(uniq(P.map(p=>p.category)),"Усі категорії")+'</select>'+
+     '<select id="size" aria-label="Розмір">'+opts(uniq(P.flatMap(p=>p.stock.map(s=>s.size))),"Усі розміри")+'</select></div>'+
+   '<div class="row"><label class="chk"><input type="checkbox" id="inStock" checked> Тільки в наявності</label></div>'+
+   '</div><div class="count" id="count"></div><main id="list"></main>';
+  document.getElementById("q").oninput=e=>{f.q=e.target.value.trim().toLowerCase();render();};
+  for(const id of ["brand","cat","size"]) document.getElementById(id).onchange=e=>{f[id]=e.target.value;render();};
+  document.getElementById("inStock").onchange=e=>{f.inStock=e.target.checked;render();};
+  document.getElementById("whs").onclick=e=>{
+    const b=e.target.closest("button"); if(!b) return; f.wh=b.dataset.wh;
+    document.querySelectorAll("#whs .pill").forEach(x=>x.setAttribute("aria-pressed",String(x.dataset.wh===f.wh)));
+    render();
+  };
+}
+
+function render(){
+  const list=document.getElementById("list");
+  const items=data.products.filter(p=>{
+    if(f.q && !(p.sku+" "+p.name+" "+p.brand).toLowerCase().includes(f.q)) return false;
+    if(f.brand && p.brand!==f.brand) return false;
+    if(f.cat && p.category!==f.cat) return false;
+    const st=p.stock.filter(s=>(!f.wh||s.warehouse===f.wh)&&(!f.size||s.size===f.size));
+    if(f.inStock) return st.some(s=>s.qty>0);
+    return (f.wh||f.size)? st.length>0 : true;
+  });
+  document.getElementById("count").textContent="Знайдено: "+items.length;
+  if(!items.length){list.innerHTML='<div class="empty">Нічого не знайдено. Змініть фільтри.</div>';updateBar();return;}
+  list.innerHTML=items.map(p=>{
+    const byWh={};
+    p.stock.filter(s=>!f.wh||s.warehouse===f.wh).forEach(s=>{(byWh[s.warehouse]=byWh[s.warehouse]||[]).push(s);});
+    const stockHtml=Object.keys(byWh).map(w=>'<div class="whname">'+esc(w)+'</div><div class="chips">'+
+      byWh[w].map(s=>{
+        const k=[p.sku,w,s.size].join("|"), inCart=cart.has(k);
+        return '<button class="chip'+(s.qty<=0?' zero':'')+(inCart?' in':'')+'" data-k="'+esc(k)+'"'+(s.qty<=0?' disabled':'')+'>'+esc(s.size)+': '+s.qty+'</button>';
+      }).join("")+'</div>').join("");
+    const photo=/^https:\/\//i.test(p.photo_url||"")?'<img loading="lazy" alt="" src="'+esc(p.photo_url)+'">':'Немає фото';
+    return '<article class="card"><div class="photo">'+photo+'</div><div class="body">'+
+      '<div class="brand">'+esc(p.brand)+(p.category?' · '+esc(p.category):'')+'</div>'+
+      '<div class="name">'+esc(p.name)+'</div><div class="sku">Арт. '+esc(p.sku)+'</div>'+
+      '<div class="price">'+(p.price==null?'Ціна уточнюється':fmt(p.price)+' грн')+'</div>'+stockHtml+'</div></article>';
+  }).join("");
+  updateBar();
+}
+
+document.addEventListener("click",e=>{
+  const c=e.target.closest(".chip[data-k]"); if(!c||c.disabled) return;
+  const [sku,wh,size]=c.dataset.k.split("|");
+  const p=data.products.find(x=>x.sku===sku); const s=p.stock.find(x=>x.warehouse===wh&&x.size===size);
+  const k=c.dataset.k;
+  if(cart.has(k)) cart.delete(k); else cart.set(k,{p,wh,size,qty:1,max:s.qty});
+  render();
+});
+
+function totals(){let n=0,sum=0;cart.forEach(l=>{n+=l.qty;if(l.p.price!=null)sum+=l.p.price*l.qty;});return{n,sum};}
+function updateBar(){
+  const bar=document.getElementById("bar"),{n,sum}=totals();
+  bar.style.display=cart.size?"block":"none";
+  document.getElementById("openCart").textContent="Замовлення: "+n+" шт · "+fmt(sum)+" грн";
+}
+function orderText(note){
+  const lines=[];
+  cart.forEach(l=>lines.push(l.p.brand+" "+l.p.name+" ("+l.p.sku+"), "+l.size+" ×"+l.qty+" ["+l.wh+"]"+
+    (l.p.price!=null?" — "+fmt(l.p.price*l.qty)+" грн":"")));
+  const t=totals();
+  return "Замовлення: "+data.client+"\n"+lines.join("\n")+"\nРазом: "+t.n+" шт, "+fmt(t.sum)+" грн"+(note?"\nКоментар: "+note:"");
+}
+async function copy(text){
+  try{await navigator.clipboard.writeText(text);return true;}catch(_){
+    const a=document.createElement("textarea");a.value=text;document.body.appendChild(a);a.select();
+    let ok=false;try{ok=document.execCommand("copy");}catch(_){} a.remove();return ok;}
+}
+function openSheet(){
+  const sh=document.getElementById("sheet"),box=document.getElementById("sheetIn");
+  const t=totals();
+  let rows="";
+  cart.forEach((l,k)=>{rows+='<div class="line"><div class="t">'+esc(l.p.brand+" "+l.p.name)+'<small>'+esc(l.p.sku+" · "+l.wh+" · розмір "+l.size)+
+    (l.p.price!=null?' · '+fmt(l.p.price)+' грн':'')+'</small></div><div class="qty"><button data-d="-1" data-k="'+esc(k)+'" aria-label="Менше">−</button><span>'+l.qty+
+    '</span><button data-d="1" data-k="'+esc(k)+'" aria-label="Більше">+</button></div></div>';});
+  box.innerHTML='<h2>Ваше замовлення</h2>'+(rows||'<div class="empty">Порожньо</div>')+
+    '<div class="total">Разом: '+t.n+' шт · '+fmt(t.sum)+' грн</div>'+
+    '<textarea id="note" maxlength="1000" placeholder="Коментар (необов’язково)"></textarea>'+
+    '<div class="actions"><button class="btn primary" id="send">Надіслати замовлення</button>'+
+    '<button class="btn" id="copyBtn">Скопіювати список</button>'+
+    '<a class="btn" id="tg" target="_blank" rel="noopener">Відкрити в Telegram</a>'+
+    '<button class="btn" id="close">Закрити</button></div><div class="msg" id="msg" role="status"></div>';
+  sh.style.display="block";
+  const note=()=>document.getElementById("note").value.trim();
+  document.getElementById("tg").onclick=function(){this.href="https://t.me/share/url?url=%20&text="+encodeURIComponent(orderText(note()));};
+  document.getElementById("copyBtn").onclick=async()=>{document.getElementById("msg").textContent=(await copy(orderText(note())))?"Список скопійовано. Вставте його в месенджер.":"Не вдалося скопіювати.";};
+  document.getElementById("close").onclick=()=>{sh.style.display="none";};
+  document.getElementById("send").onclick=async function(){
+    if(!cart.size) return; this.disabled=true;
+    const items=[];cart.forEach(l=>items.push({sku:l.p.sku,name:l.p.name,brand:l.p.brand,warehouse:l.wh,size:l.size,qty:l.qty,price:l.p.price}));
+    try{await rpc("submit_order",{p_token:token,p_items:items,p_note:note()||null});
+      await copy(orderText(note()));
+      document.getElementById("msg").textContent="Замовлення надіслано. Список також скопійовано в буфер.";
+      cart.clear();render();
+    }catch(e){document.getElementById("msg").textContent="Не вдалося надіслати. Скопіюйте список і надішліть у месенджер.";this.disabled=false;}
+  };
+}
+document.getElementById("openCart").onclick=openSheet;
+document.getElementById("sheet").addEventListener("click",e=>{
+  if(e.target.id==="sheet"){e.target.style.display="none";return;}
+  const b=e.target.closest("button[data-d]"); if(!b) return;
+  const l=cart.get(b.dataset.k); if(!l) return;
+  l.qty+=Number(b.dataset.d);
+  if(l.qty<=0) cart.delete(b.dataset.k); else if(l.qty>l.max) l.qty=l.max;
+  render(); openSheet();
+});
+init();
+</script>
+</body>
+</html>
