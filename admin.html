@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Адмін-панель</title>
+<style>
+:root{--bg:#f2f4f3;--card:#fff;--ink:#15211c;--muted:#5d6b64;--line:#d9dfdb;--accent:#0b6e4f;--accent-ink:#fff;--zero:#e8ecea;--warn:#a4301f;--editbg:#fff4e0;--editline:#c77700}
+@media (prefers-color-scheme:dark){:root{--bg:#101513;--card:#18201d;--ink:#e8efeb;--muted:#9aa8a1;--line:#2a3631;--accent:#3fb88c;--accent-ink:#06130e;--zero:#222c28;--warn:#ff8a78;--editbg:#33270f;--editline:#e0a030}}
+*{box-sizing:border-box}html{color-scheme:light dark}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px 14px;background:var(--card);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+header h1{margin:0;font-size:18px;flex:1}
+body.editing header{background:var(--editbg);border-bottom:2px solid var(--editline)}
+nav{display:flex;gap:6px;overflow-x:auto;padding:10px 14px}
+button,select,input,textarea{font:inherit;color:var(--ink)}
+input,select,textarea{padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card);min-width:0}
+input:disabled,select:disabled{opacity:.6}
+.btn{padding:9px 14px;border-radius:8px;border:1px solid var(--accent);background:var(--card);color:var(--accent);cursor:pointer;font-weight:600;white-space:nowrap}
+.btn.primary{background:var(--accent);color:var(--accent-ink)}
+.btn.danger{border-color:var(--warn);color:var(--warn)}
+.btn.warn{border-color:var(--editline);color:var(--editline)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.tab{padding:8px 14px;border-radius:999px;border:1px solid var(--line);background:var(--card);cursor:pointer;white-space:nowrap}
+.tab[aria-pressed=true]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+#view{padding:0 14px 40px}
+.bar{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+.bar input{flex:1 1 200px}
+.item{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:8px;display:flex;gap:10px;align-items:center;justify-content:space-between;cursor:pointer}
+.item.static{cursor:default;flex-wrap:wrap}
+.item small{color:var(--muted);display:block}
+.muted{color:var(--muted)}
+.box{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;margin:8px 0}
+.grid{display:grid;gap:8px;grid-template-columns:repeat(auto-fill,minmax(220px,1fr))}
+.grid label{display:grid;gap:3px;font-size:13px;color:var(--muted)}
+.srow{display:grid;grid-template-columns:1.2fr 1fr 1.2fr auto;gap:6px;margin:6px 0;align-items:center}
+.qty{display:flex;gap:4px;align-items:center}
+.qty input{width:60px;text-align:center}
+.qty button,.x{width:34px;height:34px;border-radius:8px;border:1px solid var(--line);background:var(--card);cursor:pointer;font-size:17px}
+.overlay{position:fixed;inset:0;background:rgba(0,0,0,.5);display:none;z-index:20;overflow:auto}
+.overlay .in{background:var(--card);max-width:760px;margin:20px auto;border-radius:12px;padding:16px;width:calc(100% - 20px)}
+#dlg{z-index:40;align-items:center;justify-content:center}
+#dlg .in{max-width:420px;margin:auto}
+#toast{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;display:none;z-index:50;max-width:90%}
+#toast.err{background:var(--warn);color:#fff}
+.login{max-width:340px;margin:60px auto;padding:0 14px;display:grid;gap:10px}
+.login h1{font-size:20px}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+pre{white-space:pre-wrap;word-break:break-word;margin:6px 0;font:inherit}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<div class="overlay" id="modal"><div class="in" id="modalIn"></div></div>
+<div class="overlay" id="dlg"><div class="in" id="dlgIn"></div></div>
+<div id="toast" role="status"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.57.4/dist/umd/supabase.min.js"></script>
+<script src="config.js"></script>
+<script>
+"use strict";
+const $=s=>document.querySelector(s);
+const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmt=n=>Number(n).toLocaleString("uk-UA",{maximumFractionDigits:2});
+const num=v=>{const s=String(v==null?"":v).replace(/\s/g,"").replace(",",".");if(s==="")return null;const n=Number(s);return isNaN(n)?NaN:n;};
+let sb;
+let editMode=false, view="products";
+let groups=[],products=[],clients=[],orders=[],ed=null,pq="";
+
+/* ---------- службові ---------- */
+function toast(msg,err){const t=$("#toast");t.textContent=msg;t.className=err?"err":"";t.style.display="block";clearTimeout(toast.t);toast.t=setTimeout(()=>t.style.display="none",err?6000:2500);}
+async function run(fn){try{return await fn();}catch(e){console.error(e);toast("Помилка: "+(e.message||e),true);return undefined;}}
+function ask(msg,ok="Підтвердити",danger){
+  return new Promise(res=>{
+    $("#dlgIn").innerHTML='<p>'+esc(msg)+'</p><div class="row"><button class="btn'+(danger?' danger':' primary')+'" id="dOk">'+esc(ok)+'</button><button class="btn" id="dNo">Скасувати</button></div>';
+    $("#dlg").style.display="flex";
+    const close=v=>{$("#dlg").style.display="none";res(v);};
+    $("#dOk").onclick=()=>close(true);$("#dNo").onclick=()=>close(false);
+  });
+}
+const dis=()=>editMode?"":" disabled";
+function download(name,text){const b=new Blob(["\uFEFF"+text],{type:"text/csv;charset=utf-8"});const a=document.createElement("a");a.href=URL.createObjectURL(b);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);}
+async function copy(t){try{await navigator.clipboard.writeText(t);return true;}catch(_){const a=document.createElement("textarea");a.value=t;document.body.appendChild(a);a.select();let ok=false;try{ok=document.execCommand("copy");}catch(_){}a.remove();return ok;}}
+function newToken(){const a=new Uint8Array(32);crypto.getRandomValues(a);return [...a].map(x=>x.toString(16).padStart(2,"0")).join("");}
+const clientLink=t=>new URL("index.html?c="+t,location.href).href;
+async function fetchAll(q){let out=[],from=0;for(;;){const {data,error}=await q(from,from+999);if(error)throw error;out=out.concat(data);if(data.length<1000)break;from+=1000;}return out;}
+
+/* ---------- старт і вхід ---------- */
+async function boot(){
+  const C=window.CONFIG||{};
+  if(!C.SUPABASE_URL||C.SUPABASE_URL.includes("ВАШ")||!window.supabase){$("#root").innerHTML='<div class="login"><h1>Не налаштовано</h1><p>Перевірте config.js і підключення до інтернету.</p></div>';return;}
+  sb=supabase.createClient(C.SUPABASE_URL,C.SUPABASE_ANON_KEY);
+  const {data}=await sb.auth.getSession();
+  if(data.session) await enter(); else showLogin();
+}
+function showLogin(msg){
+  $("#root").innerHTML='<form class="login" id="lf"><h1>Вхід для адміністратора</h1><input type="email" id="em" placeholder="Email" autocomplete="username" required><input type="password" id="pw" placeholder="Пароль" autocomplete="current-password" required><button class="btn primary" type="submit">Увійти</button><div class="muted" id="lm">'+esc(msg||"")+'</div></form>';
+  $("#lf").onsubmit=async e=>{e.preventDefault();$("#lm").textContent="Вхід…";
+    const {error}=await sb.auth.signInWithPassword({email:$("#em").value.trim(),password:$("#pw").value});
+    if(error){$("#lm").textContent="Невірний email або пароль.";return;}
+    await enter();};
+}
+async function enter(){
+  const {data:u}=await sb.auth.getUser();
+  const {data,error}=await sb.from("admins").select("user_id").eq("user_id",u.user.id);
+  if(error||!data||!data.length){await sb.auth.signOut();showLogin("Цей акаунт не має прав адміністратора.");return;}
+  await run(loadAll);
+  shell();
+}
+async function loadAll(){
+  groups=(await sb.from("price_groups").select("*").order("name")).data||[];
+  products=await fetchAll((a,b)=>sb.from("products").select("*, stock(*), product_costs(base_price), group_prices(group_id,price)").order("brand").order("name").order("sku").range(a,b));
+  clients=(await sb.from("clients").select("*").order("name")).data||[];
+}
+function shell(){
+  document.body.classList.toggle("editing",editMode);
+  const tabs=[["products","Товари"],["clients","Клієнти"],["groups","Групи цін"],["transfer","Імпорт/експорт"],["orders","Замовлення"]];
+  $("#root").innerHTML='<header><h1>'+(editMode?'Режим редагування':'Адмін-панель (перегляд)')+'</h1>'+
+    '<button class="btn '+(editMode?'warn':'primary')+'" id="editBtn">'+(editMode?'Вимкнути редагування':'Увімкнути редагування')+'</button>'+
+    '<button class="btn" id="out">Вийти</button></header>'+
+    '<nav>'+tabs.map(t=>'<button class="tab" data-v="'+t[0]+'" aria-pressed="'+(view===t[0])+'">'+t[1]+'</button>').join("")+'</nav><div id="view"></div>';
+  $("#editBtn").onclick=async()=>{ if(!editMode){ if(!await ask("Увімкнути режим редагування? Зміни будуть записуватися в базу.","Увімкнути"))return; } editMode=!editMode; shell(); };
+  $("#out").onclick=async()=>{await sb.auth.signOut();editMode=false;showLogin();};
+  document.querySelector("nav").onclick=e=>{const b=e.target.closest(".tab");if(!b)return;view=b.dataset.v;shell();};
+  ({products:vProducts,clients:vClients,groups:vGroups,transfer:vTransfer,orders:vOrders})[view]();
+}
+
+/* ---------- товари ---------- */
+const costOf=p=>{const c=Array.isArray(p.product_costs)?p.product_costs[0]:p.product_costs;return c?c.base_price:null;};
+function vProducts(){
+  const el=$("#view");
+  el.innerHTML='<div class="bar"><input type="search" id="pq" placeholder="Пошук: артикул, бренд, назва" value="'+esc(pq)+'"><button class="btn primary" id="np"'+dis()+'>Новий товар</button></div><div id="plist"></div>';
+  const draw=()=>{
+    const q=pq.toLowerCase();
+    const list=products.filter(p=>!q||(p.sku+" "+p.brand+" "+p.name).toLowerCase().includes(q));
+    $("#plist").innerHTML=(list.length?list.slice(0,300).map(p=>{
+      const tot={};p.stock.forEach(s=>tot[s.warehouse]=(tot[s.warehouse]||0)+s.qty);
+      return '<div class="item" data-id="'+p.id+'"><div><b>'+esc(p.brand)+' '+esc(p.name)+'</b>'+(p.is_active?'':' <span class="muted">(прихований)</span>')+
+       '<small>Арт. '+esc(p.sku)+(p.category?' · '+esc(p.category):'')+'</small></div><div style="text-align:right">'+
+       '<div>Собів.: '+(costOf(p)==null?'—':fmt(costOf(p)))+'</div><small>'+(Object.keys(tot).map(w=>esc(w)+': '+tot[w]).join(' · ')||'немає залишків')+'</small></div></div>';
+    }).join(""):'<p class="muted">Нічого не знайдено.</p>')+(list.length>300?'<p class="muted">Показано 300 з '+list.length+'. Уточніть пошук.</p>':'');
+  };
+  draw();
+  $("#pq").oninput=e=>{pq=e.target.value.trim();draw();};
+  $("#plist").onclick=e=>{const i=e.target.closest(".item");if(i)openProduct(i.dataset.id);};
+  $("#np").onclick=()=>openProduct(null);
+}
+function openProduct(id){
+  const p=id?products.find(x=>x.id===id):null;
+  const prices={};if(p)p.group_prices.forEach(g=>prices[g.group_id]=g.price);
+  ed={id:p?p.id:null,f:{sku:p?p.sku:"",brand:p?p.brand:"",name:p?p.name:"",category:p&&p.category?p.category:"",photo_url:p&&p.photo_url?p.photo_url:"",is_active:p?p.is_active:true},
+      cost:p&&costOf(p)!=null?String(costOf(p)):"",prices:Object.fromEntries(Object.entries(prices).map(([k,v])=>[k,String(v)])),
+      stock:p?p.stock.map(s=>({warehouse:s.warehouse,size:s.size,qty:s.qty})).sort((a,b)=>a.warehouse.localeCompare(b.warehouse,"uk")||a.size.localeCompare(b.size,"uk",{numeric:true})):[]};
+  drawProduct();$("#modal").style.display="block";
+}
+function drawProduct(){
+  const fixed=groups.filter(g=>g.kind==="fixed");
+  const whs=[...new Set(products.flatMap(p=>p.stock.map(s=>s.warehouse)).concat(["Ірпінь","Ратне"]))];
+  const f=ed.f,d=dis();
+  $("#modalIn").innerHTML='<h2 style="margin-top:0">'+(ed.id?'Товар':'Новий товар')+'</h2>'+(editMode?'':'<p class="muted">Перегляд. Щоб змінювати, закрийте вікно й увімкніть редагування.</p>')+
+   '<div class="grid">'+
+   ['sku:Артикул','brand:Бренд','name:Назва','category:Категорія','photo_url:Посилання на фото (https://…)'].map(x=>{const[k,l]=x.split(":");return '<label>'+l+'<input data-f="'+k+'" value="'+esc(f[k])+'"'+d+'></label>';}).join("")+
+   '<label>Собівартість (бачить лише адмін)<input data-c="cost" inputmode="decimal" value="'+esc(ed.cost)+'"'+d+'></label>'+
+   '<label>Показувати клієнтам<select data-f="is_active"'+d+'><option value="1"'+(f.is_active?' selected':'')+'>Так</option><option value="0"'+(f.is_active?'':' selected')+'>Ні (прихований)</option></select></label></div>'+
+   '<h3>Ціни груп</h3><div class="grid">'+(fixed.length?fixed.map(g=>'<label>'+esc(g.name)+'<input data-p="'+g.id+'" inputmode="decimal" value="'+esc(ed.prices[g.id]||"")+'"'+d+'></label>').join(""):'<span class="muted">Немає груп із фіксованими цінами.</span>')+'</div>'+
+   '<p class="muted">Групи зі знижкою рахуються автоматично від ціни базової групи.</p>'+
+   '<h3>Залишки</h3><datalist id="whl">'+whs.map(w=>'<option value="'+esc(w)+'">').join("")+'</datalist><div id="srows">'+
+   ed.stock.map((s,i)=>'<div class="srow"><input data-s="warehouse" data-i="'+i+'" list="whl" placeholder="Склад" value="'+esc(s.warehouse)+'"'+d+'>'+
+     '<input data-s="size" data-i="'+i+'" placeholder="Розмір" value="'+esc(s.size)+'"'+d+'>'+
+     '<div class="qty"><button data-m="-1" data-i="'+i+'"'+d+' aria-label="Менше">−</button><input data-s="qty" data-i="'+i+'" inputmode="numeric" value="'+s.qty+'"'+d+'><button data-m="1" data-i="'+i+'"'+d+' aria-label="Більше">+</button></div>'+
+     '<button class="x" data-del="'+i+'"'+d+' aria-label="Видалити рядок">×</button></div>').join("")+'</div>'+
+   '<button class="btn" id="addS"'+d+'>Додати розмір</button>'+
+   '<div class="row">'+(editMode?'<button class="btn primary" id="saveP">Зберегти</button>':'')+(editMode&&ed.id?'<button class="btn danger" id="delP">Видалити товар</button>':'')+'<button class="btn" id="closeP">Закрити</button></div>';
+  const m=$("#modalIn");
+  m.oninput=e=>{const t=e.target;
+    if(t.dataset.f)ed.f[t.dataset.f]=t.dataset.f==="is_active"?t.value==="1":t.value;
+    else if(t.dataset.c)ed.cost=t.value;
+    else if(t.dataset.p)ed.prices[t.dataset.p]=t.value;
+    else if(t.dataset.s){ed.stock[t.dataset.i][t.dataset.s]=t.dataset.s==="qty"?t.value:t.value;}};
+  m.onclick=e=>{const b=e.target.closest("button");if(!b)return;
+    if(b.dataset.m){const s=ed.stock[b.dataset.i];s.qty=Math.max(0,(parseInt(s.qty,10)||0)+Number(b.dataset.m));drawProduct();}
+    else if(b.dataset.del){ed.stock.splice(b.dataset.del,1);drawProduct();}
+    else if(b.id==="addS"){ed.stock.push({warehouse:ed.stock.length?ed.stock[ed.stock.length-1].warehouse:"",size:"",qty:0});drawProduct();}
+    else if(b.id==="closeP")$("#modal").style.display="none";
+    else if(b.id==="saveP")saveProduct();
+    else if(b.id==="delP")deleteProduct();};
+}
+async function saveProduct(){
+  const f=ed.f;
+  if(!f.sku.trim()||!f.brand.trim()||!f.name.trim())return toast("Заповніть артикул, бренд і назву.",true);
+  if(f.photo_url.trim()&&!/^https:\/\//i.test(f.photo_url.trim()))return toast("Посилання на фото має починатися з https://",true);
+  const cost=num(ed.cost);if(Number.isNaN(cost)||(cost!==null&&cost<0))return toast("Собівартість: некоректне число.",true);
+  const pr={};for(const [g,v] of Object.entries(ed.prices)){const n=num(v);if(Number.isNaN(n)||(n!==null&&n<0))return toast("Некоректна ціна в одній із груп.",true);pr[g]=n;}
+  const seen=new Set(),stock=[];
+  for(const s of ed.stock){const w=s.warehouse.trim(),z=s.size.trim(),q=Number(s.qty);
+    if(!w&&!z&&!q)continue;
+    if(!w||!z)return toast("У кожному рядку залишків потрібні склад і розмір.",true);
+    if(!Number.isInteger(q)||q<0)return toast("Кількість має бути цілим числом від 0.",true);
+    const k=w+"|"+z;if(seen.has(k))return toast("Повтор: "+w+" / "+z,true);seen.add(k);stock.push({warehouse:w,size:z,qty:q});}
+  if(!await ask("Зберегти зміни товару "+f.sku.trim()+"?","Зберегти"))return;
+  await run(async()=>{
+    const row={sku:f.sku.trim(),brand:f.brand.trim(),name:f.name.trim(),category:f.category.trim()||null,photo_url:f.photo_url.trim()||null,is_active:f.is_active};
+    let id=ed.id;
+    if(id){const {error}=await sb.from("products").update(row).eq("id",id);if(error)throw error;}
+    else{const {data,error}=await sb.from("products").insert(row).select("id").single();if(error)throw error;id=data.id;}
+    if(cost===null){await sb.from("product_costs").delete().eq("product_id",id);}
+    else{const {error}=await sb.from("product_costs").upsert({product_id:id,base_price:cost});if(error)throw error;}
+    for(const [g,n] of Object.entries(pr)){
+      if(n===null){const {error}=await sb.from("group_prices").delete().eq("product_id",id).eq("group_id",g);if(error)throw error;}
+      else{const {error}=await sb.from("group_prices").upsert({product_id:id,group_id:g,price:n});if(error)throw error;}}
+    const old=products.find(x=>x.id===id);
+    if(old){for(const s of old.stock){if(!seen.has(s.warehouse+"|"+s.size)){const {error}=await sb.from("stock").delete().eq("id",s.id);if(error)throw error;}}}
+    if(stock.length){const {error}=await sb.from("stock").upsert(stock.map(s=>({...s,product_id:id})),{onConflict:"product_id,warehouse,size"});if(error)throw error;}
+    await loadAll();$("#modal").style.display="none";toast("Збережено.");shell();
+  });
+}
+async function deleteProduct(){
+  if(!await ask("Видалити товар "+ed.f.sku+" разом із залишками й цінами? Дію не можна скасувати.","Видалити",true))return;
+  await run(async()=>{const {error}=await sb.from("products").delete().eq("id",ed.id);if(error)throw error;
+    await loadAll();$("#modal").style.display="none";toast("Товар видалено.");shell();});
+}
+
+/* ---------- клієнти ---------- */
+function vClients(){
+  const el=$("#view"),d=dis();
+  el.innerHTML='<div class="box"><b>Новий клієнт</b><div class="bar"><input id="cn" placeholder="Назва / ім’я клієнта"'+d+'><select id="cg"'+d+'>'+groups.map(g=>'<option value="'+g.id+'">'+esc(g.name)+'</option>').join("")+'</select><button class="btn primary" id="ca"'+d+'>Створити</button></div></div>'+
+   (clients.length?clients.map(c=>'<div class="item static" data-id="'+c.id+'"><div style="flex:1 1 160px"><b>'+esc(c.name)+'</b>'+(c.is_active?'':' <span class="muted">(вимкнений)</span>')+'<small>з '+new Date(c.created_at).toLocaleDateString("uk-UA")+'</small></div>'+
+     '<select data-act="group"'+d+'>'+groups.map(g=>'<option value="'+g.id+'"'+(g.id===c.price_group_id?' selected':'')+'>'+esc(g.name)+'</option>').join("")+'</select>'+
+     '<button class="btn" data-act="link">Копіювати посилання</button>'+
+     '<button class="btn" data-act="toggle"'+d+'>'+(c.is_active?'Вимкнути':'Увімкнути')+'</button>'+
+     '<button class="btn warn" data-act="token"'+d+'>Новий токен</button>'+
+     '<button class="btn danger" data-act="del"'+d+'>Видалити</button></div>').join(""):'<p class="muted">Клієнтів ще немає.</p>');
+  $("#ca").onclick=async()=>{const n=$("#cn").value.trim();if(!n)return toast("Введіть назву клієнта.",true);
+    if(!await ask("Створити клієнта «"+n+"»?","Створити"))return;
+    await run(async()=>{const {error}=await sb.from("clients").insert({name:n,price_group_id:$("#cg").value});if(error)throw error;await loadAll();toast("Клієнта створено.");shell();});};
+  el.onchange=async e=>{const s=e.target.closest("select[data-act=group]");if(!s)return;const c=clients.find(x=>x.id===s.closest(".item").dataset.id);
+    if(!await ask("Змінити групу цін клієнта «"+c.name+"»?","Змінити")){shell();return;}
+    await run(async()=>{const {error}=await sb.from("clients").update({price_group_id:s.value}).eq("id",c.id);if(error)throw error;await loadAll();toast("Збережено.");shell();});};
+  el.onclick=async e=>{const b=e.target.closest("button[data-act]");if(!b)return;const c=clients.find(x=>x.id===b.closest(".item").dataset.id);const a=b.dataset.act;
+    if(a==="link"){toast(await copy(clientLink(c.access_token))?"Посилання скопійовано.":"Не вдалося скопіювати.",false);}
+    else if(a==="toggle"){if(!await ask((c.is_active?"Вимкнути":"Увімкнути")+" доступ клієнта «"+c.name+"»?"))return;
+      await run(async()=>{const {error}=await sb.from("clients").update({is_active:!c.is_active}).eq("id",c.id);if(error)throw error;await loadAll();shell();});}
+    else if(a==="token"){if(!await ask("Створити новий токен для «"+c.name+"»? Старе посилання перестане працювати.","Створити",true))return;
+      await run(async()=>{const {error}=await sb.from("clients").update({access_token:newToken()}).eq("id",c.id);if(error)throw error;await loadAll();toast("Токен оновлено. Скопіюйте нове посилання.");shell();});}
+    else if(a==="del"){if(!await ask("Видалити клієнта «"+c.name+"»?","Видалити",true))return;
+      await run(async()=>{const {error}=await sb.from("clients").delete().eq("id",c.id);if(error){if(String(error.message).includes("foreign key"))throw new Error("У клієнта є замовлення. Замість видалення вимкніть доступ.");throw error;}await loadAll();toast("Видалено.");shell();});}};
+}
+
+/* ---------- групи цін ---------- */
+function vGroups(){
+  const el=$("#view"),d=dis(),fixed=groups.filter(g=>g.kind==="fixed");
+  el.innerHTML='<div class="box"><b>Нова група</b><div class="bar"><input id="gn" placeholder="Назва (напр. Спец-прайс)"'+d+'>'+
+    '<select id="gk"'+d+'><option value="fixed">Свої ціни на кожен товар</option><option value="discount">Знижка від іншої групи</option></select>'+
+    '<input id="gp" inputmode="decimal" placeholder="Знижка, %" style="max-width:120px"'+d+'>'+
+    '<select id="gb"'+d+'>'+fixed.map(g=>'<option value="'+g.id+'">від: '+esc(g.name)+'</option>').join("")+'</select>'+
+    '<button class="btn primary" id="ga"'+d+'>Створити</button></div></div>'+
+    groups.map(g=>{const base=groups.find(x=>x.id===g.base_group_id);
+      return '<div class="item static" data-id="'+g.id+'"><div style="flex:1 1 160px"><b>'+esc(g.name)+'</b><small>'+(g.kind==="fixed"?'Свої ціни на кожен товар':'Знижка '+g.discount_percent+'% від «'+esc(base?base.name:"?")+'»')+'</small></div>'+
+      (g.kind==="discount"?'<input data-act="pct" inputmode="decimal" style="width:90px" value="'+g.discount_percent+'"'+d+'><span>%</span>':'')+
+      '<button class="btn danger" data-act="del"'+d+'>Видалити</button></div>';}).join("");
+  $("#ga").onclick=async()=>{const n=$("#gn").value.trim(),k=$("#gk").value,p=num($("#gp").value)||0;
+    if(!n)return toast("Введіть назву.",true);if(k==="discount"&&(p<=0||p>100||!$("#gb").value))return toast("Вкажіть знижку 1-100% і базову групу.",true);
+    if(!await ask("Створити групу «"+n+"»?","Створити"))return;
+    await run(async()=>{const {error}=await sb.from("price_groups").insert({name:n,kind:k,discount_percent:k==="discount"?p:0,base_group_id:k==="discount"?$("#gb").value:null});if(error)throw error;await loadAll();toast("Групу створено.");shell();});};
+  el.onchange=async e=>{const i=e.target.closest("input[data-act=pct]");if(!i)return;const g=groups.find(x=>x.id===i.closest(".item").dataset.id),p=num(i.value);
+    if(p===null||Number.isNaN(p)||p<=0||p>100){toast("Знижка має бути від 1 до 100.",true);shell();return;}
+    if(!await ask("Змінити знижку групи «"+g.name+"» на "+p+"%? Це змінить ціни всіх її клієнтів.","Змінити")){shell();return;}
+    await run(async()=>{const {error}=await sb.from("price_groups").update({discount_percent:p}).eq("id",g.id);if(error)throw error;await loadAll();toast("Збережено.");shell();});};
+  el.onclick=async e=>{const b=e.target.closest("button[data-act=del]");if(!b)return;const g=groups.find(x=>x.id===b.closest(".item").dataset.id);
+    if(!await ask("Видалити групу «"+g.name+"»? Разом із нею видаляться всі її ціни.","Видалити",true))return;
+    await run(async()=>{const {error}=await sb.from("price_groups").delete().eq("id",g.id);if(error){if(String(error.message).includes("foreign key"))throw new Error("Група використовується клієнтами або іншими групами.");throw error;}await loadAll();toast("Видалено.");shell();});};
+}
+
+/* ---------- імпорт / експорт CSV ---------- */
+const BASE_COLS=["sku","brand","name","category","photo_url","cost"];
+function csvCell(v){v=v==null?"":String(v);return /[;"\n\r]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v;}
+function exportRows(){
+  const fixed=groups.filter(g=>g.kind==="fixed");
+  const head=BASE_COLS.concat(fixed.map(g=>"price:"+g.name),["warehouse","size","qty"]);
+  const lines=[head.map(csvCell).join(";")];
+  for(const p of products){
+    const base=[p.sku,p.brand,p.name,p.category,p.photo_url,costOf(p)].concat(fixed.map(g=>{const x=p.group_prices.find(y=>y.group_id===g.id);return x?x.price:"";}));
+    if(!p.stock.length)lines.push(base.concat(["","",""]).map(csvCell).join(";"));
+    else p.stock.forEach(s=>lines.push(base.concat([s.warehouse,s.size,s.qty]).map(csvCell).join(";")));
+  }
+  return lines.join("\r\n");
+}
+function parseCSV(t){
+  t=t.replace(/^\uFEFF/,"");const first=t.split(/\r?\n/)[0]||"";
+  const d=(first.match(/;/g)||[]).length>=(first.match(/,/g)||[]).length?";":",";
+  const rows=[];let row=[],cur="",q=false;
+  for(let i=0;i<t.length;i++){const c=t[i];
+    if(q){if(c==='"'){if(t[i+1]==='"'){cur+='"';i++;}else q=false;}else cur+=c;}
+    else if(c==='"')q=true;else if(c===d){row.push(cur);cur="";}
+    else if(c==="\n"){row.push(cur);rows.push(row);row=[];cur="";}
+    else if(c!=="\r")cur+=c;}
+  if(cur!==""||row.length){row.push(cur);rows.push(row);}
+  return rows.filter(r=>r.some(x=>x.trim()!==""));
+}
+function vTransfer(){
+  $("#view").innerHTML='<div class="box"><b>Шаблон і резервна копія</b><p class="muted">Один рядок = один розмір одного товару на одному складі. Колонки <code>price:НазваГрупи</code> заповнюють ціни груп із власними цінами. Експорт має той самий формат, тож його можна імпортувати назад. Робіть експорт раз на тиждень як резервну копію.</p>'+
+   '<div class="row"><button class="btn" id="tpl">Завантажити шаблон</button><button class="btn primary" id="exp">Експортувати все (CSV)</button></div></div>'+
+   '<div class="box"><b>Імпорт з CSV</b><p class="muted">Існуючі товари (за артикулом) оновлюються, нові додаються. Залишки зазначених розмірів перезаписуються, інші розміри не видаляються. Порожні поля категорії та фото очищають старі значення.</p>'+
+   '<input type="file" id="file" accept=".csv,text/csv"'+dis()+'><div id="prev"></div></div>';
+  $("#tpl").onclick=()=>{const fixed=groups.filter(g=>g.kind==="fixed");
+    const head=BASE_COLS.concat(fixed.map(g=>"price:"+g.name),["warehouse","size","qty"]).join(";");
+    const ex1=["JM-1234","Joma","Футболка Champion","Футболки","https://example.com/foto.jpg","300"].concat(fixed.map(()=>"500"),["Ірпінь","M","5"]).join(";");
+    const ex2=["JM-1234","Joma","Футболка Champion","Футболки","https://example.com/foto.jpg","300"].concat(fixed.map(()=>"500"),["Ратне","L","2"]).join(";");
+    download("шаблон-імпорту.csv",head+"\r\n"+ex1+"\r\n"+ex2);};
+  $("#exp").onclick=()=>download("backup-"+new Date().toISOString().slice(0,10)+".csv",exportRows());
+  $("#file").onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>prepareImport(String(r.result));r.readAsText(f,"utf-8");};
+}
+function prepareImport(text){
+  const prev=$("#prev"),rows=parseCSV(text);
+  if(rows.length<2){prev.innerHTML='<p style="color:var(--warn)">Файл порожній або без даних.</p>';return;}
+  const head=rows[0].map(h=>h.trim());const col={};
+  head.forEach((h,i)=>{const l=h.toLowerCase();if(l.startsWith("price:"))(col.prices=col.prices||[]).push({i,name:h.slice(6).trim()});else col[l]=i;});
+  const errs=[];
+  for(const k of ["sku","brand","name"])if(col[k]===undefined)errs.push("Немає колонки "+k);
+  const pg=[];(col.prices||[]).forEach(p=>{const g=groups.find(x=>x.name===p.name&&x.kind==="fixed");if(!g)errs.push("Група «"+p.name+"» не знайдена або не є групою з власними цінами");else pg.push({i:p.i,id:g.id});});
+  const prods=new Map(),stock=[];
+  if(!errs.length){
+    rows.slice(1).forEach((r,n)=>{
+      const get=k=>col[k]===undefined?"":String(r[col[k]]||"").trim();
+      const sku=get("sku");if(!sku){errs.push("Рядок "+(n+2)+": немає артикулу");return;}
+      let p=prods.get(sku);if(!p){p={sku,brand:"",name:"",category:null,photo_url:null,cost:null,prices:{}};prods.set(sku,p);}
+      if(get("brand"))p.brand=get("brand");if(get("name"))p.name=get("name");
+      if(get("category"))p.category=get("category");
+      if(get("photo_url")){if(!/^https:\/\//i.test(get("photo_url")))errs.push("Рядок "+(n+2)+": фото має починатися з https://");else p.photo_url=get("photo_url");}
+      const c=num(get("cost"));if(Number.isNaN(c)||(c!==null&&c<0))errs.push("Рядок "+(n+2)+": некоректна собівартість");else if(c!==null)p.cost=c;
+      pg.forEach(g=>{const v=num(r[g.i]);if(Number.isNaN(v)||(v!==null&&v<0))errs.push("Рядок "+(n+2)+": некоректна ціна");else if(v!==null)p.prices[g.id]=v;});
+      const w=get("warehouse"),z=get("size");
+      if(w||z){const q=Number(get("qty")||0);if(!w||!z)errs.push("Рядок "+(n+2)+": потрібні і склад, і розмір");else if(!Number.isInteger(q)||q<0)errs.push("Рядок "+(n+2)+": кількість має бути цілим числом");else stock.push({sku,warehouse:w,size:z,qty:q});}
+    });
+    prods.forEach(p=>{if(!p.brand||!p.name)errs.push("Артикул "+p.sku+": немає бренду або назви");});
+  }
+  if(errs.length){prev.innerHTML='<p style="color:var(--warn)"><b>Імпорт неможливий. Виправте файл:</b></p><pre>'+esc(errs.slice(0,30).join("\n"))+(errs.length>30?"\n…і ще "+(errs.length-30):"")+'</pre>';return;}
+  const nw=[...prods.keys()].filter(s=>!products.some(p=>p.sku===s)).length;
+  prev.innerHTML='<p>Товарів: <b>'+prods.size+'</b> (нових: '+nw+', оновлюється: '+(prods.size-nw)+'). Рядків залишків: <b>'+stock.length+'</b>.</p><button class="btn primary" id="go"'+dis()+'>Імпортувати</button>'+(editMode?'':'<p class="muted">Увімкніть редагування, щоб імпортувати.</p>');
+  $("#go").onclick=async()=>{if(!await ask("Імпортувати "+prods.size+" товарів і "+stock.length+" рядків залишків?","Імпортувати"))return;
+    await run(async()=>{
+      const chunk=(a,n)=>{const o=[];for(let i=0;i<a.length;i+=n)o.push(a.slice(i,i+n));return o;};
+      const idBy={};
+      for(const part of chunk([...prods.values()],200)){
+        const {data,error}=await sb.from("products").upsert(part.map(p=>({sku:p.sku,brand:p.brand,name:p.name,category:p.category,photo_url:p.photo_url})),{onConflict:"sku"}).select("id,sku");
+        if(error)throw error;data.forEach(x=>idBy[x.sku]=x.id);}
+      const costs=[],prices=[];
+      prods.forEach(p=>{if(p.cost!==null)costs.push({product_id:idBy[p.sku],base_price:p.cost});Object.entries(p.prices).forEach(([g,v])=>prices.push({product_id:idBy[p.sku],group_id:g,price:v}));});
+      for(const part of chunk(costs,300)){const {error}=await sb.from("product_costs").upsert(part);if(error)throw error;}
+      for(const part of chunk(prices,300)){const {error}=await sb.from("group_prices").upsert(part);if(error)throw error;}
+      const merged=new Map();stock.forEach(s=>merged.set(s.sku+"|"+s.warehouse+"|"+s.size,s));
+      for(const part of chunk([...merged.values()],300)){const {error}=await sb.from("stock").upsert(part.map(s=>({product_id:idBy[s.sku],warehouse:s.warehouse,size:s.size,qty:s.qty})),{onConflict:"product_id,warehouse,size"});if(error)throw error;}
+      await loadAll();toast("Імпорт завершено.");view="products";shell();});};
+}
+
+/* ---------- замовлення ---------- */
+async function vOrders(){
+  const el=$("#view");el.innerHTML='<p class="muted">Завантаження…</p>';
+  const {data,error}=await sb.from("orders").select("*, clients(name)").order("created_at",{ascending:false}).limit(100);
+  if(error){el.innerHTML='<p style="color:var(--warn)">'+esc(error.message)+'</p>';return;}
+  orders=data;
+  const text=o=>"Замовлення: "+(o.clients?o.clients.name:"")+"\n"+(o.items||[]).map(i=>i.brand+" "+i.name+" ("+i.sku+"), "+i.size+" ×"+i.qty+" ["+i.warehouse+"]"+(i.price!=null?" — "+fmt(i.price*i.qty)+" грн":"")).join("\n")+(o.note?"\nКоментар: "+o.note:"");
+  el.innerHTML=orders.length?orders.map((o,i)=>{const sum=(o.items||[]).reduce((a,x)=>a+(x.price!=null?x.price*x.qty:0),0);
+    return '<div class="box"><b>'+esc(o.clients?o.clients.name:"—")+'</b> <span class="muted">'+new Date(o.created_at).toLocaleString("uk-UA")+'</span><pre>'+esc(text(o))+'</pre><div><b>Сума: '+fmt(sum)+' грн</b></div><div class="row"><button class="btn" data-i="'+i+'">Копіювати</button></div></div>';}).join(""):'<p class="muted">Замовлень ще немає.</p>';
+  el.onclick=async e=>{const b=e.target.closest("button[data-i]");if(b)toast(await copy(text(orders[b.dataset.i]))?"Скопійовано.":"Не вдалося скопіювати.");};
+}
+
+boot();
+</script>
+</body>
+</html>
